@@ -1,0 +1,5 @@
+.env
+dashboard/apikey.txt
+*.log
+__pycache__/
+*.pyc

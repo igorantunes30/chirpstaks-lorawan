@@ -1,0 +1,14 @@
+services:
+  basicstation:
+    image: xoseperez/basicstation:latest
+    container_name: basicstation
+    restart: unless-stopped
+    privileged: true
+    network_mode: host
+    environment:
+      MODEL: "RAK7371"
+      INTERFACE: "USB"
+      DEVICE: "/dev/ttyACM0"
+      GATEWAY_EUI_SOURCE: "chip"
+      TC_URI: "ws://127.0.0.1:3001"
+      TC_KEY: "none"

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<title>RAK7371 - Últimas 3 horas</title>
+<style>
+  body { font-family: sans-serif; background: #111; color: #eee; margin: 0; padding: 20px; }
+  h1 { font-size: 18px; color: #9cf; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
+  .card { background: #1b1b1b; border: 1px solid #333; border-radius: 8px; padding: 12px; }
+  canvas { width: 100%; height: 200px; display: block; }
+  .label { font-size: 13px; color: #aaa; margin-bottom: 6px; }
+  #status { font-size: 12px; color: #888; }
+</style>
+</head>
+<body>
+<h1>Device sensor-teste-01 (RAK7371) — dados reais do ChirpStack, últimas 3 horas</h1>
+<div id="status">carregando...</div>
+<div class="grid">
+  <div class="card"><div class="label">Received (rx_count)</div><canvas id="c_rx"></canvas></div>
+  <div class="card"><div class="label">RSSI</div><canvas id="c_rssi"></canvas></div>
+  <div class="card"><div class="label">Temperature</div><canvas id="c_temp"></canvas></div>
+  <div class="card"><div class="label">Humidity</div><canvas id="c_hum"></canvas></div>
+  <div class="card"><div class="label">Battery</div><canvas id="c_batt"></canvas></div>
+  <div class="card"><div class="label">Counter</div><canvas id="c_counter"></canvas></div>
+</div>
+
+<script>
+function drawLine(canvasId, labels, values, color) {
+  const canvas = document.getElementById(canvasId);
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const pad = 30;
+  const max = Math.max(1, ...values);
+  const min = Math.min(0, ...values);
+  const range = (max - min) || 1;
+
+  ctx.strokeStyle = '#333';
+  ctx.beginPath();
+  ctx.moveTo(pad, h - pad); ctx.lineTo(w - 10, h - pad);
+  ctx.moveTo(pad, 10); ctx.lineTo(pad, h - pad);
+  ctx.stroke();
+
+  ctx.fillStyle = '#888';
+  ctx.font = '10px sans-serif';
+  ctx.fillText(max.toFixed(1), 2, 16);
+  ctx.fillText(min.toFixed(1), 2, h - pad + 4);
+
+  if (values.length < 2) return;
+
+  const stepX = (w - pad - 15) / (values.length - 1);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  values.forEach((v, i) => {
+    const x = pad + i * stepX;
+    const y = h - pad - ((v - min) / range) * (h - pad - 10);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = color;
+  values.forEach((v, i) => {
+    const x = pad + i * stepX;
+    const y = h - pad - ((v - min) / range) * (h - pad - 10);
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+  });
+
+  ctx.fillStyle = '#666';
+  ctx.font = '9px sans-serif';
+  labels.forEach((l, i) => {
+    if (i % Math.ceil(labels.length / 4) !== 0 && i !== labels.length - 1) return;
+    const x = pad + i * stepX;
+    const hh = l.slice(11, 16);
+    ctx.fillText(hh, x - 12, h - 10);
+  });
+}
+
+async function fetchJSON(url) {
+  const r = await fetch(url);
+  return r.json();
+}
+
+function hourLabels(n) {
+  const now = new Date();
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 3600 * 1000);
+    d.setMinutes(0, 0, 0);
+    out.push(d.toISOString());
+  }
+  return out;
+}
+
+async function refresh() {
+  const end = new Date().toISOString();
+  const start = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
+  const qs = `start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&aggregation=HOUR`;
+
+  try {
+    const [metrics, link] = await Promise.all([
+      fetchJSON(`/api/metrics?${qs}`),
+      fetchJSON(`/api/link-metrics?${qs}`)
+    ]);
+
+    if (link.rxPackets) {
+      drawLine('c_rx', link.rxPackets.timestamps, link.rxPackets.datasets[0]?.data || [], '#4ade80');
+    }
+    if (link.gwRssi) {
+      drawLine('c_rssi', link.gwRssi.timestamps, link.gwRssi.datasets[0]?.data || [], '#60a5fa');
+    }
+    if (metrics.metrics?.temperature) {
+      const m = metrics.metrics.temperature;
+      drawLine('c_temp', m.timestamps, m.datasets[0]?.data || [], '#f87171');
+    }
+    if (metrics.metrics?.humidity) {
+      const m = metrics.metrics.humidity;
+      drawLine('c_hum', m.timestamps, m.datasets[0]?.data || [], '#38bdf8');
+    }
+    if (metrics.metrics?.battery) {
+      const m = metrics.metrics.battery;
+      drawLine('c_batt', m.timestamps, m.datasets[0]?.data || [], '#fbbf24');
+    }
+    if (metrics.metrics?.counter) {
+      const m = metrics.metrics.counter;
+      drawLine('c_counter', m.timestamps, m.datasets[0]?.data || [], '#a78bfa');
+    }
+
+    document.getElementById('status').textContent =
+      'Atualizado: ' + new Date().toLocaleTimeString() + ' (janela: ' + start.slice(11,16) + ' - ' + end.slice(11,16) + ' UTC)';
+  } catch (e) {
+    document.getElementById('status').textContent = 'Erro: ' + e;
+  }
+}
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
